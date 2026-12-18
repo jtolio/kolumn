@@ -11,9 +11,9 @@ interface Signal<A extends unknown[] = []> { connect(f: (...args: A) => void): v
 interface Desktop { id: string }
 interface Win {
   managed: boolean; normalWindow: boolean; dialog: boolean; popupWindow: boolean; opacity: number; moveableAcrossScreens: boolean;
-  minimized: boolean; fullScreen: boolean; maximizeMode: number; move: boolean;
+  minimized: boolean; fullScreen: boolean; maximizeMode: number; move: boolean; resize: boolean;
   frameGeometry: Rect; minSize: { width: number; height: number }; desktops: Desktop[];
-  minimizedChanged: Signal; desktopsChanged: Signal;
+  minimizedChanged: Signal; desktopsChanged: Signal; frameGeometryChanged: Signal;
   interactiveMoveResizeStarted: Signal; interactiveMoveResizeFinished: Signal;
 }
 declare const workspace: {
@@ -66,8 +66,13 @@ function remove(w: Win) {
 }
 
 // Scrolls to the active window, then places every tiled window except
-// fullscreen and maximized ones, which KWin sizes itself.
+// fullscreen and maximized ones, which KWin sizes itself. Its own writes
+// emit frameGeometryChanged, which track() connects back to it, so it
+// ignores calls made while it runs.
+let refreshing = false;
 function refresh() {
+  if (refreshing) return;
+  refreshing = true;
   const active = workspace.activeWindow, s = active && home.get(active);
   if (s) {
     model.setFocus(s.ws, active);
@@ -78,6 +83,7 @@ function refresh() {
       if (!w.fullScreen && !w.maximizeMode) w.frameGeometry = inset(r);
     }
   }
+  refreshing = false;
 }
 
 // With no window at the pointer's height, a drop into an empty ribbon moves
@@ -126,6 +132,13 @@ function track(w: Win) {
   const rehome = () => { remove(w); add(w); refresh(); };
   w.minimizedChanged.connect(rehome);
   w.desktopsChanged.connect(rehome);
+  // A window's geometry can change without kolumn writing it. The client
+  // can resize or move itself, leaving maximized or fullscreen restores an
+  // old geometry, and on Wayland a write that changes the size only lands
+  // when the client redraws, even when a later write has asked for
+  // something else since. Placing everything again corrects it. A window
+  // being dragged is left alone until the drag finishes.
+  w.frameGeometryChanged.connect(() => { if (!w.move && !w.resize) refresh(); });
   w.interactiveMoveResizeStarted.connect(() => { start = copy(w.frameGeometry); moving = w.move; });
   w.interactiveMoveResizeFinished.connect(() => {
     const s = home.get(w);

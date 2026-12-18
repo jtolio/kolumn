@@ -60,6 +60,7 @@ kolumn places every window directly in KDE's global coordinate space. KWin then 
 | `interactiveMoveResizeStarted` | Record the window's start geometry and whether this is a move or a resize. |
 | `interactiveMoveResizeFinished` | Apply the drop rule or the resize rule, then call `relayout()`. |
 | `screensChanged`, `screenOrderChanged`, `virtualScreenGeometryChanged` | Call `relayout()`. |
+| `frameGeometryChanged` | Call `relayout()`, unless the window is being dragged. A window's geometry can change without kolumn writing it: the client resizes or moves itself, or the window leaves maximized or fullscreen. On Wayland, a write that changes a window's size also only lands when the client redraws (`kwin/src/xdgshellwindow.cpp:265-283`), and it lands at the position of that write even when kolumn has asked for another since. `relayout()` ignores the signals its own writes emit. |
 
 A window that is on all desktops goes in the workspace of the current desktop when it is added.
 
