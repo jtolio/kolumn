@@ -40,42 +40,60 @@ function span(row: Row, x: number, width: number, f0: number, f1: number): [numb
   return [Math.max(...ms.map(m => m.y + m.height * f0)), Math.min(...ms.map(m => m.y + m.height * f1))];
 }
 
-// The x of each of the ribbon's columns. The row's main monitor holds a run
-// of columns starting at the anchor: as many as fit, added to the right and
-// then, at the end of the ribbon, to the left. Where the run sits on the main
+// The main monitor's run of columns, as its first and last index and
+// whether it sits toward the right. The run starts at the anchor and takes
+// columns to the right while they fit, or to the left when the ribbon is
+// flush right. A run that reaches that end of the ribbon also takes columns
+// from the other side and then sits toward the other side.
+function run<W>(ribbon: Ribbon<W>, row: Row): [number, number, boolean] {
+  const cs = ribbon.columns;
+  let lo = clamp(ribbon.anchor, cs.length), hi = lo, w = cs[lo].width, right = ribbon.right;
+  const fits = (i: number) => i >= 0 && i < cs.length && w + cs[i].width <= row.main.width;
+  const grow = () => {
+    if (right) while (fits(lo - 1)) w += cs[--lo].width;
+    else while (fits(hi + 1)) w += cs[++hi].width;
+  };
+  grow();
+  if (right ? lo === 0 : hi === cs.length - 1) {
+    right = !right;
+    grow();
+  }
+  return [lo, hi, right];
+}
+
+// The x of each of the ribbon's columns. Where the run sits on the main
 // monitor:
-//   - When columns follow the run and the main monitor's right edge is an
-//     outer edge, the run sits against the left edge. The next column fills
-//     the leftover space on the right and hangs off the outer edge.
-//   - At the end of the ribbon, when columns precede the run and the main
-//     monitor's left edge is an outer edge, the run sits against the right
-//     edge, so the previous column fills the left side the same way.
-//   - Otherwise the run is centered, for example when the whole ribbon fits
-//     or when the leftover space faces a seam.
-// Where the leftover space faces a seam, the columns outside the run start
-// on the next monitor instead. Moving the anchor by one moves one column
-// across the main monitor's edge. The other columns pack outward from the
-// run both ways, and a column that would cross a seam moves past it and
-// leaves a blank. Columns may run past the row's outer edges. Positions
-// depend only on the anchor, never on focus.
+//   - A ribbon that fits there entirely is centered.
+//   - A run toward the left sits against the left edge. The next column
+//     fills the leftover space on the right and hangs off the outer edge.
+//   - A run toward the right sits against the right edge, so the previous
+//     column fills the left side the same way.
+//   - Where the leftover space would face a seam, the columns outside the
+//     run start on the next monitor instead, and the run is centered. It
+//     stays against its edge when centering would let a column from the
+//     other side show past an outer edge.
+// A column scrolled in from one side so lines up with that side's edge, and
+// a pointer that was on its visible part is still on it. The other columns
+// pack outward from the run both ways, and a column that would cross a seam
+// moves past it and leaves a blank. Columns may run past the row's outer
+// edges. Positions depend only on the anchor and its side, never on focus.
 function xs<W>(ribbon: Ribbon<W>, row: Row): number[] {
   const cs = ribbon.columns, out: number[] = [];
   if (!cs.length) return out;
-  let lo = clamp(ribbon.anchor, cs.length), hi = lo, w = cs[lo].width;
-  const fits = (i: number) => i >= 0 && i < cs.length && w + cs[i].width <= row.main.width;
-  while (fits(hi + 1)) w += cs[++hi].width;
-  while (hi === cs.length - 1 && fits(lo - 1)) w += cs[--lo].width;
+  const [lo, hi, toRight] = run(ribbon, row), before = lo > 0, after = hi < cs.length - 1;
   const seams = [...row.monitors.map(m => m.x), ...row.monitors.map(m => m.x + m.width)].filter(s => s > row.left && s < row.right);
   const seam = (x: number, w: number) => seams.find(s => x < s && s < x + w);
   const left = row.main.x, right = left + row.main.width;
-  const end = hi === cs.length - 1, slack = row.main.width - w;
-  out[lo] = left + (end ? (lo > 0 && !seams.includes(left) ? slack : slack / 2) : seams.includes(right) ? slack / 2 : 0);
+  const outerLeft = !seams.includes(left), outerRight = !seams.includes(right);
+  const slack = row.main.width - cs.slice(lo, hi + 1).reduce((s, c) => s + c.width, 0);
+  const edge = toRight ? outerLeft || (after && outerRight) : outerRight || (before && outerLeft);
+  out[lo] = left + ((before || after) && edge ? (toRight ? slack : 0) : slack / 2);
   for (let i = lo + 1; i < cs.length; i++) {
-    const x = i === hi + 1 && seams.includes(right) ? right : out[i - 1] + cs[i - 1].width;
+    const x = i === hi + 1 && !outerRight ? right : out[i - 1] + cs[i - 1].width;
     out[i] = i <= hi ? x : seam(x, cs[i].width) ?? x;
   }
   for (let i = lo - 1; i >= 0; i--) {
-    const x = (i === lo - 1 && seams.includes(left) ? left : out[i + 1]) - cs[i].width, s = seam(x, cs[i].width);
+    const x = (i === lo - 1 && !outerLeft ? left : out[i + 1]) - cs[i].width, s = seam(x, cs[i].width);
     out[i] = s === undefined ? x : s - cs[i].width;
   }
   return out;
@@ -154,11 +172,12 @@ export function nearest<W>(ws: Workspace<W>, rs: Row[], win: W, r: number): numb
   return cols.reduce((c0, _, c) => (d(c) < d(c0) ? c : c0), 0);
 }
 
-// Scrolls as little as possible so the focused ribbon is shown, then steps
-// its anchor one column at a time toward the focused column until that
-// column is fully inside its row. A fully visible focused column moves
-// nothing. Scrolling never goes past the last ribbon, so closing one at the
-// end pulls the rest back.
+// Scrolls as little as possible so the focused ribbon is shown, then moves
+// its run one column at a time toward the focused column until that column
+// is fully inside its row: the column after the run becomes the run's last,
+// flush right, or the column before it becomes its first. A fully visible
+// focused column moves nothing. Scrolling never goes past the last ribbon,
+// so closing one at the end pulls the rest back.
 export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
   const ribbon = ws.ribbons[ws.focus];
   if (!ribbon || !rs.length) return;
@@ -166,8 +185,11 @@ export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
   ws.top = Math.max(0, Math.min(ws.focus, Math.max(ws.top, ws.focus - slots + 1), ws.ribbons.length - slots));
   if (!ribbon.columns.length) return;
   const row = rs[place(ws, rs, ws.focus).k], f = ribbon.focus, w = ribbon.columns[f].width;
-  for (let x = xs(ribbon, row)[f]; ribbon.anchor !== f && (x < row.left || x + w > row.right); x = xs(ribbon, row)[f]) {
-    ribbon.anchor += Math.sign(f - ribbon.anchor);
+  for (;;) {
+    const x = xs(ribbon, row)[f], [lo, hi] = run(ribbon, row);
+    if ((x >= row.left && x + w <= row.right) || (f >= lo && f <= hi)) return;
+    ribbon.right = f > hi;
+    ribbon.anchor = f > hi ? hi + 1 : lo - 1;
   }
 }
 

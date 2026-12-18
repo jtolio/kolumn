@@ -94,15 +94,45 @@ test("focusing a fully visible column moves nothing", () => {
   assert.equal(ws.ribbons[0].anchor, 0);
 });
 
-test("focusing a column that is cut off steps the anchor toward it until it shows", () => {
+test("focusing a column that is cut off moves only as many columns as needed to show it", () => {
   const ws = build(600, 600, 600, 600);
   const rs = rows([rect(0, 0, 1920, 1080)]);
+  const xs = () => [0, 1, 2, 3].map(i => layout(ws, rs).get(`w${i}`)!.x);
+  assert.deepEqual(xs(), [0, 600, 1200, 1800]);
   m.setFocus(ws, "w3");
   scroll(ws, rs);
-  assert.equal(ws.ribbons[0].anchor, 1);
+  assert.deepEqual(xs(), [-480, 120, 720, 1320]);
   m.setFocus(ws, "w0");
   scroll(ws, rs);
-  assert.equal(ws.ribbons[0].anchor, 0);
+  assert.deepEqual(xs(), [0, 600, 1200, 1800]);
+});
+
+test("a column scrolled in from an edge lines up with that edge", () => {
+  const ws = build(1900, 1100, 1500);
+  const rs = rows([rect(0, 0, 2000, 1080)]);
+  const xs = () => [0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x);
+  const focus = (w: string) => (m.setFocus(ws, w), scroll(ws, rs), xs());
+  // w1 shows at 1900 to 2000. A pointer there is still on it once it has
+  // scrolled in, where a w1 against the left edge would put w2 under it.
+  assert.deepEqual(xs(), [0, 1900, 3000]);
+  assert.deepEqual(focus("w1"), [-1000, 900, 2000]);
+  assert.deepEqual(focus("w2"), [-2500, -600, 500]);
+  // Coming back from the right, w1 lines up with the left edge.
+  assert.deepEqual(focus("w1"), [-1900, 0, 1100]);
+  assert.deepEqual(focus("w0"), [0, 1900, 3000]);
+});
+
+test("a centered run stays against its edge when a neighbor would show beside it", () => {
+  // The main monitor is on the left, so its right edge is a seam and w2
+  // starts on the next monitor. Centering w1 would show part of w0 at the
+  // left edge, under a pointer that had been on w1.
+  const ws = build(1700, 1500, 1900);
+  const rs = rows([rect(0, 0, 2400, 1080), rect(2400, 0, 2000, 1080)]);
+  ws.ribbons[0].anchor = 1;
+  assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [-1700, 0, 2400]);
+  // With nothing before it, the run is centered.
+  ws.ribbons[0].anchor = 0;
+  assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [350, 2400, 3900]);
 });
 
 test("removing columns keeps the anchor on an existing column", () => {
