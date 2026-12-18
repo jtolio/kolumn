@@ -65,7 +65,8 @@ function remove(w: Win) {
 }
 
 // Scrolls to the active window, then places every tiled window except
-// fullscreen and maximized ones, which KWin sizes itself. Its own writes
+// fullscreen and maximized ones, which KWin sizes itself, and one being
+// dragged, which the user is placing. Its own writes
 // emit frameGeometryChanged, which track() connects back to it, so it
 // ignores calls made while it runs.
 let refreshing = false;
@@ -80,7 +81,7 @@ function refresh() {
   }
   for (const { desktop, ws } of spaces.values()) {
     for (const [w, r] of layout(ws, rowsOf(desktop))) {
-      if (!w.fullScreen && !w.maximizeMode) w.frameGeometry = inset(r);
+      if (!w.fullScreen && !w.maximizeMode && !w.move && !w.resize) w.frameGeometry = inset(r);
     }
   }
   refreshing = false;
