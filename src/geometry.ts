@@ -4,7 +4,8 @@
 import { clamp, total, type Ribbon, type Side, type Workspace } from "./model.ts";
 
 export interface Rect { x: number; y: number; width: number; height: number }
-// main is the row's monitor that comes first in the list passed to rows().
+// monitors is in order from the left. main is the row's monitor that comes
+// first in the list passed to rows().
 export interface Row { monitors: Rect[]; main: Rect; left: number; right: number; top: number; bottom: number }
 
 // Groups monitors whose vertical ranges overlap into rows, top to bottom.
@@ -23,6 +24,7 @@ export function rows(monitors: Rect[]): Row[] {
       out.push({ monitors: [m], main: m, left: m.x, right: m.x + m.width, top: m.y, bottom: m.y + m.height });
     }
   }
+  for (const row of out) row.monitors.sort((a, b) => a.x - b.x);
   return out;
 }
 
@@ -40,15 +42,18 @@ function span(row: Row, x: number, width: number, f0: number, f1: number): [numb
   return [Math.max(...ms.map(m => m.y + m.height * f0)), Math.min(...ms.map(m => m.y + m.height * f1))];
 }
 
-// The main monitor's run of columns, as its first and last index and
-// whether it sits toward the right. The run starts at the anchor and takes
+// The monitor that holds the ribbon's run of columns.
+const holder = <W>(ribbon: Ribbon<W>, row: Row) => row.monitors[ribbon.screen] ?? row.main;
+
+// The ribbon's run of columns on its monitor, as its first and last index
+// and whether it sits toward the right. The run starts at the anchor and takes
 // columns to the right while they fit, or to the left when the ribbon is
 // flush right. A run that reaches that end of the ribbon also takes columns
 // from the other side and then sits toward the other side.
 function run<W>(ribbon: Ribbon<W>, row: Row): [number, number, boolean] {
   const cs = ribbon.columns;
   let lo = clamp(ribbon.anchor, cs.length), hi = lo, w = cs[lo].width, right = ribbon.right;
-  const fits = (i: number) => i >= 0 && i < cs.length && w + cs[i].width <= row.main.width;
+  const fits = (i: number) => i >= 0 && i < cs.length && w + cs[i].width <= holder(ribbon, row).width;
   const grow = () => {
     if (right) while (fits(lo - 1)) w += cs[--lo].width;
     else while (fits(hi + 1)) w += cs[++hi].width;
@@ -61,7 +66,7 @@ function run<W>(ribbon: Ribbon<W>, row: Row): [number, number, boolean] {
   return [lo, hi, right];
 }
 
-// The x of each of the ribbon's columns. Where the run sits on the main
+// The x of each of the ribbon's columns. Where the run sits on its
 // monitor:
 //   - A ribbon that fits there entirely is centered.
 //   - A run toward the left sits against the left edge. The next column
@@ -76,16 +81,17 @@ function run<W>(ribbon: Ribbon<W>, row: Row): [number, number, boolean] {
 // a pointer that was on its visible part is still on it. The other columns
 // pack outward from the run both ways, and a column that would cross a seam
 // moves past it and leaves a blank. Columns may run past the row's outer
-// edges. Positions depend only on the anchor and its side, never on focus.
+// edges. Positions depend only on the run's monitor, anchor and side, never
+// on focus.
 function xs<W>(ribbon: Ribbon<W>, row: Row): number[] {
   const cs = ribbon.columns, out: number[] = [];
   if (!cs.length) return out;
   const [lo, hi, toRight] = run(ribbon, row), before = lo > 0, after = hi < cs.length - 1;
   const seams = [...row.monitors.map(m => m.x), ...row.monitors.map(m => m.x + m.width)].filter(s => s > row.left && s < row.right);
   const seam = (x: number, w: number) => seams.find(s => x < s && s < x + w);
-  const left = row.main.x, right = left + row.main.width;
+  const main = holder(ribbon, row), left = main.x, right = left + main.width;
   const outerLeft = !seams.includes(left), outerRight = !seams.includes(right);
-  const slack = row.main.width - cs.slice(lo, hi + 1).reduce((s, c) => s + c.width, 0);
+  const slack = main.width - cs.slice(lo, hi + 1).reduce((s, c) => s + c.width, 0);
   const edge = toRight ? outerLeft || (after && outerRight) : outerRight || (before && outerLeft);
   out[lo] = left + ((before || after) && edge ? (toRight ? slack : 0) : slack / 2);
   for (let i = lo + 1; i < cs.length; i++) {
@@ -172,12 +178,13 @@ export function nearest<W>(ws: Workspace<W>, rs: Row[], win: W, r: number): numb
   return cols.reduce((c0, _, c) => (d(c) < d(c0) ? c : c0), 0);
 }
 
-// Scrolls as little as possible so the focused ribbon is shown, then moves
-// its run one column at a time toward the focused column until that column
-// is fully inside its row: the column after the run becomes the run's last,
-// flush right, or the column before it becomes its first. A fully visible
-// focused column moves nothing. Scrolling never goes past the last ribbon,
-// so closing one at the end pulls the rest back.
+// Scrolls as little as possible so the focused ribbon is shown. Then, if
+// the focused column is not fully inside its row, it becomes the anchor of a
+// run against the outer edge it is cut off at or lies beyond, on the nearest
+// monitor to that edge that is wide enough for it, or on the main monitor
+// when none is. A fully visible focused column moves nothing. Scrolling
+// never goes past the last ribbon, so closing one at the end pulls the rest
+// back.
 export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
   const ribbon = ws.ribbons[ws.focus];
   if (!ribbon || !rs.length) return;
@@ -185,12 +192,12 @@ export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
   ws.top = Math.max(0, Math.min(ws.focus, Math.max(ws.top, ws.focus - slots + 1), ws.ribbons.length - slots));
   if (!ribbon.columns.length) return;
   const row = rs[place(ws, rs, ws.focus).k], f = ribbon.focus, w = ribbon.columns[f].width;
-  for (;;) {
-    const x = xs(ribbon, row)[f], [lo, hi] = run(ribbon, row);
-    if ((x >= row.left && x + w <= row.right) || (f >= lo && f <= hi)) return;
-    ribbon.right = f > hi;
-    ribbon.anchor = f > hi ? hi + 1 : lo - 1;
-  }
+  const x = xs(ribbon, row)[f], [lo, hi] = run(ribbon, row);
+  // A column too wide for its monitor is alone in the run and stays put.
+  if ((x >= row.left && x + w <= row.right) || (f >= lo && f <= hi)) return;
+  const right = x >= row.left, fits = (m: Rect) => m.width >= w;
+  const m = (right ? [...row.monitors].reverse().find(fits) : row.monitors.find(fits)) ?? row.main;
+  [ribbon.screen, ribbon.anchor, ribbon.right] = [row.monitors.indexOf(m), f, right];
 }
 
 // The window under p, other than skip, and which part of it p is in. The

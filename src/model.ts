@@ -11,9 +11,11 @@ export interface Cell<W> { win: W; weight: number; width: number }
 export interface Column<W> { cells: Cell<W>[]; width: number; focus: number }
 // A ribbon's share of its monitor row's height is weight / (sum of the
 // weights of the ribbons shown in that row).
-// anchor is the index of the first column of the main monitor's run of
-// columns, or of its last column when right is set.
-export interface Ribbon<W> { columns: Column<W>[]; anchor: number; right: boolean; focus: number; weight: number }
+// One monitor of the ribbon's row holds a run of columns. anchor is the
+// index of the run's first column, or of its last column when right is set.
+// screen is that monitor's index among the row's monitors from the left. The
+// row's main monitor holds the run when there is no monitor at that index.
+export interface Ribbon<W> { columns: Column<W>[]; anchor: number; right: boolean; screen: number; focus: number; weight: number }
 // top is the index of the ribbon shown on the first monitor row.
 // shown is how many ribbons each monitor row shows at once.
 export interface Workspace<W> { ribbons: Ribbon<W>[]; top: number; focus: number; shown: number }
@@ -29,7 +31,7 @@ export const total = (items: Weighted[]) => items.reduce((s, c) => s + c.weight,
 const mean = (items: Weighted[]) => total(items) / items.length || 1;
 
 export const workspace = <W>(shown = 1): Workspace<W> => ({ ribbons: [], top: 0, focus: 0, shown });
-const ribbon = <W>(ws: Workspace<W>): Ribbon<W> => ({ columns: [], anchor: 0, right: false, focus: 0, weight: mean(ws.ribbons) });
+const ribbon = <W>(ws: Workspace<W>): Ribbon<W> => ({ columns: [], anchor: 0, right: false, screen: -1, focus: 0, weight: mean(ws.ribbons) });
 const column = <W>(win: W, width: number): Column<W> => ({ cells: [{ win, weight: 1, width }], width, focus: 0 });
 const focused = <W>(column?: Column<W>) => column?.cells[column.focus]?.win;
 export function find<W>(ws: Workspace<W>, win: W): Pos<W> | undefined {

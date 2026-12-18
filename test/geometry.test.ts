@@ -135,6 +135,35 @@ test("a centered run stays against its edge when a neighbor would show beside it
   assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [350, 2400, 3900]);
 });
 
+test("a column cut off at another monitor's outer edge scrolls in against that edge", () => {
+  // The main monitor is on the right. w1 is on the left
+  // monitor from -300 to 900, cut off at its outer edge.
+  const ws = build(1000, 1200, 1100, 1500, 900);
+  const rs = rows([rect(2000, 0, 2500, 1080), rect(0, 0, 2000, 1080)]);
+  const xs = () => [0, 1, 2, 3, 4].map(i => layout(ws, rs).get(`w${i}`)!.x);
+  ws.ribbons[0].anchor = 3;
+  assert.deepEqual(xs(), [-1300, -300, 900, 2050, 3550]);
+  // Moving the main monitor's run by a column would put w1 against the seam and w0
+  // under a pointer that was on w1. The left monitor holds the run instead.
+  m.setFocus(ws, "w1");
+  scroll(ws, rs);
+  assert.deepEqual(xs(), [-1000, 0, 2000, 3100, 4600]);
+  // w4 is cut off at the main monitor's outer edge, so the run goes back.
+  m.setFocus(ws, "w4");
+  scroll(ws, rs);
+  assert.deepEqual(xs(), [-1300, -300, 900, 2050, 3550]);
+});
+
+test("a column too wide for the monitor at the edge it is cut off at goes to the main monitor", () => {
+  const ws = build(1500, 2200, 1000);
+  const rs = rows([rect(2000, 0, 2500, 1080), rect(0, 0, 2000, 1080)]);
+  ws.ribbons[0].anchor = 2;
+  assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [-1700, -200, 2750]);
+  m.setFocus(ws, "w1");
+  scroll(ws, rs);
+  assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [500, 2000, 4200]);
+});
+
 test("removing columns keeps the anchor on an existing column", () => {
   const ws = build(600, 600, 600);
   ws.ribbons[0].anchor = 2;
