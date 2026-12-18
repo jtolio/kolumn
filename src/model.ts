@@ -30,10 +30,6 @@ export const workspace = <W>(shown = 1): Workspace<W> => ({ ribbons: [], top: 0,
 const ribbon = <W>(ws: Workspace<W>): Ribbon<W> => ({ columns: [], anchor: 0, focus: 0, weight: mean(ws.ribbons) });
 const column = <W>(win: W, width: number): Column<W> => ({ cells: [{ win, weight: 1 }], width, focus: 0 });
 const focused = <W>(column?: Column<W>) => column?.cells[column.focus]?.win;
-// The focused window of the focused ribbon. kolumn sets focus only for
-// windows it tiles, so this is the last active one.
-export const current = <W>(ws: Workspace<W>) => focused(ws.ribbons[ws.focus]?.columns[ws.ribbons[ws.focus].focus]);
-
 export function find<W>(ws: Workspace<W>, win: W): Pos<W> | undefined {
   for (const [r, ribbon] of ws.ribbons.entries()) {
     for (const [c, column] of ribbon.columns.entries()) {
@@ -82,12 +78,10 @@ function detach<W>(ws: Workspace<W>, win: W) {
   return p;
 }
 
-// Adds win as a new column in ribbon r right after column c. By default
-// that is right of the focused column in the focused ribbon.
-export function add<W>(ws: Workspace<W>, win: W, width: number, at?: [number, number]) {
+// Adds win as a new column right of the focused column in the focused ribbon.
+export function add<W>(ws: Workspace<W>, win: W, width: number) {
   prune(ws);
-  const [r, c] = at ?? [ws.focus, ws.ribbons[ws.focus].focus];
-  ws.ribbons[r].columns.splice(c + 1, 0, column(win, width));
+  insertRight(ws.ribbons[ws.focus], win, width);
 }
 
 // Moves win into ribbon r as a new column right of that ribbon's focused

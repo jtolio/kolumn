@@ -230,3 +230,16 @@ test("moveTo puts a window into another ribbon as a new column", () => {
   assert.deepEqual(shape(ws), [[["a"]], [["b"]]]);
   assert.equal(ws.ribbons[1].columns[0].width, 300);
 });
+
+test("a new window opens in the focused ribbon however wide it is", () => {
+  const ws = m.workspace<string>(2);
+  for (const w of ["a", "b", "c"]) {
+    m.add(ws, w, 600);
+    m.setFocus(ws, w);
+  }
+  assert.deepEqual(shape(ws), [[["a"], ["b"], ["c"]], []]);
+  m.move(ws, "c", "down");
+  m.setFocus(ws, "c");
+  m.add(ws, "d", 600);
+  assert.deepEqual(shape(ws), [[["a"], ["b"]], [["c"], ["d"]]]);
+});

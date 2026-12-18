@@ -3,7 +3,7 @@
 // model.ts and geometry.ts.
 
 import * as model from "./model.ts";
-import { hit, layout, nearest, opening, place, ribbonAt, rows, scroll, type Rect } from "./geometry.ts";
+import { hit, layout, nearest, place, ribbonAt, rows, scroll, type Rect } from "./geometry.ts";
 
 // The parts of KWin's scripting API used here. See kwin/src/window.h and
 // kwin/src/scripting/workspace_wrapper.h.
@@ -46,16 +46,15 @@ const inset = (r: Rect): Rect => ({ x: r.x + GAP / 2, y: r.y + GAP / 2, width: r
 const rowsOf = (desktop: Desktop) => rows(workspace.screenOrder.map(o => copy(workspace.clientArea(KWin.MaximizeArea, o, desktop))));
 
 // A window on all desktops has no desktops listed and joins the current one.
-// It opens where opening() says, next to the workspace's focused window. KWin
-// activates a new window before it emits windowAdded, but refresh() only
-// moves focus to windows kolumn tiles, so that is still the window that had
-// focus before.
+// It opens right of the workspace's focused window. KWin activates a new
+// window before it emits windowAdded, but refresh() only moves focus to
+// windows kolumn tiles, so that is still the window that had focus before.
 function add(w: Win) {
   if (w.minimized) return;
   const desktop = w.desktops[0] ?? workspace.currentDesktop;
   let s = spaces.get(desktop.id);
   if (!s) spaces.set(desktop.id, (s = { desktop, ws: model.workspace(RIBBONS) }));
-  model.add(s.ws, w, w.frameGeometry.width + GAP, opening(s.ws, rowsOf(desktop)));
+  model.add(s.ws, w, w.frameGeometry.width + GAP);
   home.set(w, s);
 }
 

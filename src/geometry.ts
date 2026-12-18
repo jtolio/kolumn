@@ -1,7 +1,7 @@
 // Turns a workspace into window rectangles in KDE's global coordinates.
 // Nothing here touches KWin.
 
-import { clamp, current, total, type Ribbon, type Side, type Workspace } from "./model.ts";
+import { clamp, total, type Ribbon, type Side, type Workspace } from "./model.ts";
 
 export interface Rect { x: number; y: number; width: number; height: number }
 // main is the row's monitor that comes first in the list passed to rows().
@@ -152,24 +152,6 @@ export function nearest<W>(ws: Workspace<W>, rs: Row[], win: W, r: number): numb
   const rects = layout(ws, rs), center = (w: W) => rects.get(w)!.x + rects.get(w)!.width / 2;
   const cols = ws.ribbons[r].columns, d = (c: number) => Math.abs(center(cols[c].cells[0].win) - center(win));
   return cols.reduce((c0, _, c) => (d(c) < d(c0) ? c : c0), 0);
-}
-
-// Where a new window goes, as a ribbon and the column to insert it after,
-// for model.add(). The ribbon is the visible one whose columns are
-// narrowest in total, preferring the focused ribbon on a tie. The focused
-// window only picks the spot: right after it in its own ribbon, or right
-// after the column nearest it in another. Undefined when the workspace has
-// no ribbons yet.
-export function opening<W>(ws: Workspace<W>, rs: Row[]): [number, number] | undefined {
-  const width = (r: number) => ws.ribbons[r].columns.reduce((s, c) => s + c.width, 0);
-  const visible = (r: number) => place(ws, rs, r).shift === 0;
-  let best = ws.ribbons[ws.focus] && visible(ws.focus) ? ws.focus : -1;
-  ws.ribbons.forEach((_, r) => {
-    if (visible(r) && (best < 0 || width(r) < width(best))) best = r;
-  });
-  if (best < 0) return;
-  const win = current(ws);
-  return [best, best === ws.focus || win === undefined ? ws.ribbons[best].focus : nearest(ws, rs, win, best)];
 }
 
 // Scrolls as little as possible so the focused ribbon is shown, then steps
