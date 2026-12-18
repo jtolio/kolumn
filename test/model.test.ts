@@ -243,3 +243,41 @@ test("a new window opens in the focused ribbon however wide it is", () => {
   m.add(ws, "d", 600);
   assert.deepEqual(shape(ws), [[["a"], ["b"]], [["c"], ["d"]]]);
 });
+
+const widths = (ws: m.Workspace<string>) => ws.ribbons.map(r => r.columns.map(c => c.width));
+
+test("a window that passes through other columns starts a new column at its own width", () => {
+  const ws = m.workspace<string>();
+  [300, 500, 700].forEach((width, i) => {
+    m.add(ws, "abc"[i], width);
+    m.setFocus(ws, "abc"[i]);
+  });
+  m.move(ws, "a", "right");
+  m.move(ws, "a", "right");
+  assert.deepEqual(shape(ws), [[["b"], ["a"], ["c"]]]);
+  assert.deepEqual(widths(ws), [[500, 300, 700]]);
+  m.move(ws, "a", "right");
+  m.move(ws, "a", "right");
+  assert.deepEqual(shape(ws), [[["b"], ["c"], ["a"]]]);
+  assert.deepEqual(widths(ws), [[500, 700, 300]]);
+  // Joining a column and leaving it for another ribbon or by a drop keeps it too.
+  m.move(ws, "a", "left");
+  m.move(ws, "a", "down");
+  m.move(ws, "a", "down");
+  assert.deepEqual(widths(ws), [[500, 700], [300]]);
+  m.drop(ws, "a", "b", "down");
+  m.drop(ws, "a", "c", "right");
+  assert.deepEqual(widths(ws), [[500, 700, 300]]);
+});
+
+test("a window resized in a shared column keeps the new width when it leaves", () => {
+  const ws = build("a", "b");
+  m.move(ws, "b", "left");
+  m.setWidth(m.find(ws, "b")!, 250);
+  m.move(ws, "b", "right");
+  assert.deepEqual(widths(ws), [[250, 250]]);
+  m.move(ws, "b", "left");
+  m.setWidth(m.find(ws, "a")!, 400);
+  m.move(ws, "b", "right");
+  assert.deepEqual(widths(ws), [[400, 250]]);
+});

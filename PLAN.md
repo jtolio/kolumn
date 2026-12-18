@@ -12,7 +12,7 @@ kolumn is a KWin script for Plasma 6.6, the version Kubuntu 26.04 ships. It arra
 
 - A window is a KWin window.
 - A cell holds one window and has a weight. A cell's share of the column height is its weight divided by the sum of the weights in the column.
-- A column is a vertical stack of one or more cells. It has a width in pixels.
+- A column is a vertical stack of one or more cells. It has a width in pixels. A window that joins another column takes that column's width, and its cell remembers the width its own column had. When the window later starts a new column, by Meta+Shift+arrow or by a drop, the new column gets the remembered width. Resizing a window's width sets the width it remembers too.
 - A ribbon is a horizontal row of zero or more columns. It has an anchor, which is the index of the first column of the main monitor's run of columns, and a weight. A new ribbon gets the mean weight of the existing ribbons.
 - A workspace is a vertical stack of ribbons. It also stores the index of the top visible ribbon and how many ribbons each monitor row shows at once, which is at least 1 and starts at the Ribbons setting, 1 by default. There is one workspace per KDE virtual desktop.
 

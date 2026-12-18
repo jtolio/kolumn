@@ -101,7 +101,7 @@ function dropped(s: Space, w: Win) {
 function resized(s: Space, w: Win, start: Rect) {
   const p = model.find(s.ws, w), g = w.frameGeometry;
   if (!p) return;
-  if (g.width !== start.width) p.column.width = g.width + GAP;
+  if (g.width !== start.width) model.setWidth(p, g.width + GAP);
   const dy = g.y !== start.y ? -1 : g.y + g.height !== start.y + start.height ? 1 : 0;
   if (!dy) return;
   const [items, k, size, height] = vertical(s, p, !!p.column.cells[p.k + dy]);
@@ -177,7 +177,7 @@ for (const axis of ["width", "height"] as const) {
       withActive((s, w) => {
         const p = model.find(s.ws, w);
         if (!p) return;
-        if (axis === "width") p.column.width = Math.max(p.column.width + delta, w.minSize.width + GAP);
+        if (axis === "width") model.setWidth(p, Math.max(p.column.width + delta, w.minSize.width + GAP));
         else {
           const [items, k, , height] = vertical(s, p, p.column.cells.length > 1);
           model.growShare(items, k, delta, w.minSize.height + GAP, height);
