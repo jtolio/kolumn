@@ -49,17 +49,19 @@ const holder = <W>(ribbon: Ribbon<W>, row: Row) => row.monitors[ribbon.screen] ?
 // and whether it sits toward the right. The run starts at the anchor and takes
 // columns to the right while they fit, or to the left when the ribbon is
 // flush right. A run that reaches that end of the ribbon also takes columns
-// from the other side and then sits toward the other side.
+// from the other side and then sits toward the other side, unless it is one
+// column too wide for the monitor.
 function run<W>(ribbon: Ribbon<W>, row: Row): [number, number, boolean] {
   const cs = ribbon.columns;
   let lo = clamp(ribbon.anchor, cs.length), hi = lo, w = cs[lo].width, right = ribbon.right;
-  const fits = (i: number) => i >= 0 && i < cs.length && w + cs[i].width <= holder(ribbon, row).width;
+  const room = holder(ribbon, row).width;
+  const fits = (i: number) => i >= 0 && i < cs.length && w + cs[i].width <= room;
   const grow = () => {
     if (right) while (fits(lo - 1)) w += cs[--lo].width;
     else while (fits(hi + 1)) w += cs[++hi].width;
   };
   grow();
-  if (right ? lo === 0 : hi === cs.length - 1) {
+  if (w <= room && (right ? lo === 0 : hi === cs.length - 1)) {
     right = !right;
     grow();
   }
@@ -77,6 +79,8 @@ function run<W>(ribbon: Ribbon<W>, row: Row): [number, number, boolean] {
 //     run start on the next monitor instead, and the run is centered. It
 //     stays against its edge when centering would let a column from the
 //     other side show past an outer edge.
+//   - A column too wide for the monitor sits against the run's edge and
+//     crosses the seam on the other side, when there is one.
 // A column scrolled in from one side so lines up with that side's edge, and
 // a pointer that was on its visible part is still on it. The other columns
 // pack outward from the run both ways, and a column that would cross a seam
@@ -93,13 +97,14 @@ function xs<W>(ribbon: Ribbon<W>, row: Row): number[] {
   const outerLeft = !seams.includes(left), outerRight = !seams.includes(right);
   const slack = main.width - cs.slice(lo, hi + 1).reduce((s, c) => s + c.width, 0);
   const edge = toRight ? outerLeft || (after && outerRight) : outerRight || (before && outerLeft);
-  out[lo] = left + ((before || after) && edge ? (toRight ? slack : 0) : slack / 2);
+  const across = slack < 0 && !(toRight ? outerLeft : outerRight);
+  out[lo] = left + (across || ((before || after) && edge) ? (toRight ? slack : 0) : slack / 2);
   for (let i = lo + 1; i < cs.length; i++) {
-    const x = i === hi + 1 && !outerRight ? right : out[i - 1] + cs[i - 1].width;
+    const end = out[i - 1] + cs[i - 1].width, x = i === hi + 1 && !outerRight ? Math.max(right, end) : end;
     out[i] = i <= hi ? x : seam(x, cs[i].width) ?? x;
   }
   for (let i = lo - 1; i >= 0; i--) {
-    const x = (i === lo - 1 && !outerLeft ? left : out[i + 1]) - cs[i].width, s = seam(x, cs[i].width);
+    const x = (i === lo - 1 && !outerLeft ? Math.min(left, out[i + 1]) : out[i + 1]) - cs[i].width, s = seam(x, cs[i].width);
     out[i] = s === undefined ? x : s - cs[i].width;
   }
   return out;
@@ -180,12 +185,14 @@ export function nearest<W>(ws: Workspace<W>, rs: Row[], win: W, r: number): numb
 
 // Scrolls as little as possible so the focused ribbon is shown. Then, if
 // the focused column is not fully inside its row, it becomes the anchor of a
-// run against the outer edge it is cut off at or lies beyond, on the nearest
-// monitor to that edge that is wide enough for it, or on the main monitor
-// when none is. A fully visible focused column moves nothing. Scrolling
-// never goes past the last ribbon, so closing one at the end pulls the rest
-// back.
-export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
+// run against the outer edge it is cut off at or lies beyond, on the monitor
+// at that edge. A column too wide for that monitor crosses the seam to the
+// next one, unless hover says the pointer is on the focused window: pointing
+// at a window only moves it when that shows it whole on its monitor. A fully
+// visible focused column moves nothing, and neither does one wider than the
+// whole row that is already alone in the run. Scrolling never goes past the
+// last ribbon, so closing one at the end pulls the rest back.
+export function scroll<W>(ws: Workspace<W>, rs: Row[], hover = false) {
   const ribbon = ws.ribbons[ws.focus];
   if (!ribbon || !rs.length) return;
   const slots = rs.length * ws.shown;
@@ -193,12 +200,13 @@ export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
   if (!ribbon.columns.length) return;
   const row = rs[place(ws, rs, ws.focus).k], f = ribbon.focus, w = ribbon.columns[f].width;
   const x = xs(ribbon, row)[f], [lo, hi] = run(ribbon, row);
-  // A column too wide for its monitor is alone in the run and stays put.
-  if ((x >= row.left && x + w <= row.right) || (f >= lo && f <= hi)) return;
-  const right = x >= row.left, fits = (m: Rect) => m.width >= w;
-  const m = (right ? [...row.monitors].reverse().find(fits) : row.monitors.find(fits)) ?? row.main;
-  [ribbon.screen, ribbon.anchor, ribbon.right] = [row.monitors.indexOf(m), f, right];
+  if ((x >= row.left && x + w <= row.right) || (w > row.right - row.left && f >= lo && f <= hi)) return;
+  const right = x >= row.left, screen = right ? row.monitors.length - 1 : 0;
+  if (hover && w > row.monitors[screen].width) return;
+  [ribbon.screen, ribbon.anchor, ribbon.right] = [screen, f, right];
 }
+
+export const within = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
 
 // The window under p, other than skip, and which part of it p is in. The
 // outer quarter nearest p picks a side, and anything else is the middle.
@@ -207,7 +215,7 @@ export function scroll<W>(ws: Workspace<W>, rs: Row[]) {
 // skip's own cell, it is nothing, so the window stays where it was.
 export function hit<W>(rects: Map<W, Rect>, p: { x: number; y: number }, skip: W): [W, Side] | undefined {
   const own = rects.get(skip);
-  if (own && p.x >= own.x && p.x < own.x + own.width && p.y >= own.y && p.y < own.y + own.height) return;
+  if (own && within(own, p)) return;
   let near: [W, Side] | undefined, best = Infinity;
   for (const [win, r] of rects) {
     const fx = (p.x - r.x) / r.width, fy = (p.y - r.y) / r.height;

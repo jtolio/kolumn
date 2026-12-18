@@ -46,7 +46,7 @@ test("a column that would cross a seam moves past it, leaving a blank", () => {
 test("a column that cannot avoid a seam takes the smaller monitor's height", () => {
   const ws = build(3000);
   const out = layout(ws, rows([rect(0, 0, 1920, 1080), rect(1920, 0, 1440, 900)]));
-  assert.deepEqual(out.get("w0"), rect(-540, 0, 3000, 900));
+  assert.deepEqual(out.get("w0"), rect(0, 0, 3000, 900));
 });
 
 test("blanks work leftward from the main monitor's run too", () => {
@@ -154,14 +154,18 @@ test("a column cut off at another monitor's outer edge scrolls in against that e
   assert.deepEqual(xs(), [-1300, -300, 900, 2050, 3550]);
 });
 
-test("a column too wide for the monitor at the edge it is cut off at goes to the main monitor", () => {
+test("a focused column too wide for the monitor at its edge crosses the seam, but not for a hover", () => {
   const ws = build(1500, 2200, 1000);
   const rs = rows([rect(2000, 0, 2500, 1080), rect(0, 0, 2000, 1080)]);
+  const xs = () => [0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x);
   ws.ribbons[0].anchor = 2;
-  assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [-1700, -200, 2750]);
+  assert.deepEqual(xs(), [-1700, -200, 2750]);
   m.setFocus(ws, "w1");
+  // The pointer is on w1, which can't be shown whole on the left monitor.
+  scroll(ws, rs, true);
+  assert.deepEqual(xs(), [-1700, -200, 2750]);
   scroll(ws, rs);
-  assert.deepEqual([0, 1, 2].map(i => layout(ws, rs).get(`w${i}`)!.x), [500, 2000, 4200]);
+  assert.deepEqual(xs(), [-1500, 0, 2200]);
 });
 
 test("removing columns keeps the anchor on an existing column", () => {

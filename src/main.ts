@@ -3,7 +3,7 @@
 // model.ts and geometry.ts.
 
 import * as model from "./model.ts";
-import { hit, layout, nearest, place, ribbonAt, rows, scroll, type Rect } from "./geometry.ts";
+import { hit, layout, nearest, place, ribbonAt, rows, scroll, within, type Rect } from "./geometry.ts";
 
 // The parts of KWin's scripting API used here. See kwin/src/window.h and
 // kwin/src/scripting/workspace_wrapper.h.
@@ -75,7 +75,8 @@ function refresh() {
   const active = workspace.activeWindow, s = active && home.get(active);
   if (s) {
     model.setFocus(s.ws, active);
-    scroll(s.ws, rowsOf(s.desktop));
+    const rs = rowsOf(s.desktop);
+    scroll(s.ws, rs, within(layout(s.ws, rs).get(active)!, workspace.cursorPos));
   }
   for (const { desktop, ws } of spaces.values()) {
     for (const [w, r] of layout(ws, rowsOf(desktop))) {
