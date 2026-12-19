@@ -6,8 +6,9 @@ export type Side = Dir | "middle";
 
 // A cell's share of its column's height is weight / (sum of the column's weights).
 // width is the width of the column the window starts when it leaves a
-// column it shares.
-export interface Cell<W> { win: W; weight: number; width: number }
+// column it shares. height is the height the window asked for when it
+// opened.
+export interface Cell<W> { win: W; weight: number; width: number; height: number }
 export interface Column<W> { cells: Cell<W>[]; width: number; focus: number }
 // A ribbon's share of its monitor row's height is weight / (sum of the
 // weights of the ribbons shown in that row).
@@ -32,7 +33,7 @@ const mean = (items: Weighted[]) => total(items) / items.length || 1;
 
 export const workspace = <W>(shown = 1): Workspace<W> => ({ ribbons: [], top: 0, focus: 0, shown });
 const ribbon = <W>(ws: Workspace<W>): Ribbon<W> => ({ columns: [], anchor: 0, right: false, screen: -1, focus: 0, weight: mean(ws.ribbons) });
-const column = <W>(win: W, width: number): Column<W> => ({ cells: [{ win, weight: 1, width }], width, focus: 0 });
+const column = <W>(cell: Cell<W>): Column<W> => ({ cells: [cell], width: cell.width, focus: 0 });
 const focused = <W>(column?: Column<W>) => column?.cells[column.focus]?.win;
 export function find<W>(ws: Workspace<W>, win: W): Pos<W> | undefined {
   for (const [r, ribbon] of ws.ribbons.entries()) {
@@ -68,22 +69,24 @@ function prune<W>(ws: Workspace<W>) {
   ws.focus = clamp(ws.focus, ws.ribbons.length);
 }
 
-function insertCell<W>(column: Column<W>, k: number, win: W, width: number) {
-  column.cells.splice(k, 0, { win, weight: mean(column.cells), width });
+function insertCell<W>(column: Column<W>, k: number, cell: Cell<W>) {
+  cell.weight = mean(column.cells);
+  column.cells.splice(k, 0, cell);
 }
 
-function insertRight<W>(ribbon: Ribbon<W>, win: W, width: number) {
-  ribbon.columns.splice(ribbon.focus + 1, 0, column(win, width));
+function insertRight<W>(ribbon: Ribbon<W>, cell: Cell<W>) {
+  ribbon.columns.splice(ribbon.focus + 1, 0, column(cell));
 }
 
-// Takes win out of its column. The width returned with its old position is
-// the one it carries to its next column: its column's width when it was
-// alone there, and otherwise the width it had before it joined.
+// Takes win's cell out of its column. A window that was alone there
+// carries the column's width to its next column, and otherwise the width it
+// had before it joined.
 function detach<W>(ws: Workspace<W>, win: W) {
   const p = find(ws, win);
   if (!p) return;
   const [cell] = p.column.cells.splice(p.k, 1);
-  return Object.assign(p, { width: p.column.cells.length ? cell.width : p.column.width });
+  if (!p.column.cells.length) cell.width = p.column.width;
+  return Object.assign(p, { cell });
 }
 
 // Sets the width of p's column. The window resized keeps that width when it
@@ -92,10 +95,19 @@ export function setWidth<W>(p: Pos<W>, width: number) {
   p.column.width = p.column.cells[p.k].width = width;
 }
 
-// Adds win as a new column right of the focused column in the focused ribbon.
-export function add<W>(ws: Workspace<W>, win: W, width: number) {
+// Adds win, which asked for the given width and height. It goes below the
+// focused window when that window's column is at least as wide as win asked
+// for and the column's room pixels of height hold every height its windows
+// and win asked for. Its share of the column is then in proportion to those
+// heights. Otherwise it is a new column right of the focused column. With
+// the default height and room it is always a new column.
+export function add<W>(ws: Workspace<W>, win: W, width: number, height = Infinity, room = 0) {
   prune(ws);
-  insertRight(ws.ribbons[ws.focus], win, width);
+  const ribbon = ws.ribbons[ws.focus], c = ribbon.columns[ribbon.focus], cell = { win, weight: 1, width, height };
+  const asked = c ? c.cells.reduce((s, x) => s + x.height, 0) : 0;
+  if (!c || width > c.width || asked + height > room) return insertRight(ribbon, cell);
+  cell.weight = (total(c.cells) * height) / asked;
+  c.cells.splice(c.focus + 1, 0, cell);
 }
 
 // Moves win into ribbon r as a new column right of that ribbon's focused
@@ -103,7 +115,7 @@ export function add<W>(ws: Workspace<W>, win: W, width: number) {
 export function moveTo<W>(ws: Workspace<W>, win: W, r: number) {
   const target = ws.ribbons[r], p = target && detach(ws, win);
   if (!p) return;
-  insertRight(target, win, p.width);
+  insertRight(target, p.cell);
   prune(ws);
 }
 
@@ -138,10 +150,10 @@ export function move<W>(ws: Workspace<W>, win: W, dir: Dir) {
   const p = find(ws, win);
   if (!p) return;
   const [dx, dy] = delta[dir];
-  const cells = p.column.cells, leave = () => detach(ws, win)!.width;
+  const cells = p.column.cells, leave = () => detach(ws, win)!.cell;
   if (dx && cells.length > 1) {
     // Leave the column for a new one on that side.
-    p.ribbon.columns.splice(p.c + (dx > 0 ? 1 : 0), 0, column(win, leave()));
+    p.ribbon.columns.splice(p.c + (dx > 0 ? 1 : 0), 0, column(leave()));
   } else if (dx) {
     // A lone window joins the neighbor column at the gap between cells
     // nearest its own center, which is the middle of the column. Ties go
@@ -151,14 +163,14 @@ export function move<W>(ws: Workspace<W>, win: W, dir: Dir) {
     let acc = 0;
     const gaps = [0, ...target.cells.map(c => (acc += c.weight) / total(target.cells))];
     const off = (i: number) => Math.abs(gaps[i] - 0.5);
-    insertCell(target, gaps.reduce((best, _, i) => (off(i) <= off(best) + 1e-9 ? i : best), 0), win, leave());
+    insertCell(target, gaps.reduce((best, _, i) => (off(i) <= off(best) + 1e-9 ? i : best), 0), leave());
   } else if (cells[p.k + dy]) {
     [cells[p.k], cells[p.k + dy]] = [cells[p.k + dy], cells[p.k]];
   } else {
-    const width = leave();
+    const cell = leave();
     let target = ws.ribbons[p.r + dy];
     if (!target) ws.ribbons.splice(dy > 0 ? ws.ribbons.length : 0, 0, target = ribbon(ws));
-    insertRight(target, win, width);
+    insertRight(target, cell);
   }
   prune(ws);
 }
@@ -168,13 +180,13 @@ export function drop<W>(ws: Workspace<W>, win: W, target: W, side: Side) {
   const from = find(ws, win), to = find(ws, target);
   if (!from || !to || win === target) return;
   if (side === "middle") {
-    from.column.cells[from.k].win = target;
-    to.column.cells[to.k].win = win;
+    const a = from.column.cells[from.k], b = to.column.cells[to.k];
+    [a.weight, b.weight, from.column.cells[from.k], to.column.cells[to.k]] = [b.weight, a.weight, b, a];
     return;
   }
-  const { width } = detach(ws, win)!, at = find(ws, target)!;
-  if (side === "up" || side === "down") insertCell(at.column, at.k + (side === "down" ? 1 : 0), win, width);
-  else at.ribbon.columns.splice(at.c + (side === "right" ? 1 : 0), 0, column(win, width));
+  const { cell } = detach(ws, win)!, at = find(ws, target)!;
+  if (side === "up" || side === "down") insertCell(at.column, at.k + (side === "down" ? 1 : 0), cell);
+  else at.ribbon.columns.splice(at.c + (side === "right" ? 1 : 0), 0, column(cell));
   prune(ws);
 }
 

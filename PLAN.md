@@ -11,7 +11,7 @@ kolumn is a KWin script for Plasma 6.6, the version Kubuntu 26.04 ships. It arra
 ## Nouns
 
 - A window is a KWin window.
-- A cell holds one window and has a weight. A cell's share of the column height is its weight divided by the sum of the weights in the column.
+- A cell holds one window and has a weight. It also remembers the height the window asked for when it opened, which is its `frameGeometry.height` before kolumn first places it. A cell's share of the column height is its weight divided by the sum of the weights in the column.
 - A column is a vertical stack of one or more cells. It has a width in pixels. A window that joins another column takes that column's width, and its cell remembers the width its own column had. When the window later starts a new column, by Meta+Shift+arrow or by a drop, the new column gets the remembered width. Resizing a window's width sets the width it remembers too.
 - A ribbon is a horizontal row of zero or more columns. One monitor of its row holds a run of its columns, which is the row's main monitor until scrolling picks another. The ribbon has an anchor, which is the index of the run's first column, or of its last column when the ribbon is flush right, and a weight. A new ribbon gets the mean weight of the existing ribbons.
 - A workspace is a vertical stack of ribbons. It also stores the index of the top visible ribbon and how many ribbons each monitor row shows at once, which is at least 1 and starts at the Ribbons setting, 1 by default. There is one workspace per KDE virtual desktop.
@@ -55,7 +55,7 @@ kolumn places every window directly in KDE's global coordinate space. KWin then 
 
 | KWin signal | kolumn action |
 |---|---|
-| `windowAdded` | Insert the window as a new column right of the focused column in the focused ribbon, which is the ribbon of the last active tiled window. KWin activates a new window before it emits `windowAdded`, but kolumn only moves focus to windows it tiles, so the focused window is still the one that had focus before. When kolumn starts, every existing window goes into one ribbon. The column width is the window's current `frameGeometry.width`. |
+| `windowAdded` | Insert the window next to the focused window of the focused ribbon, which is the last active tiled window. It becomes a cell right below that window when two things hold: its width is no more than that column's, and the heights the column's windows and the new one asked for, each plus the gap, add up to no more than the column's height. Its share of the column is then in proportion to those heights, and it takes the column's width but remembers its own for when it leaves. Otherwise it becomes a new column right of the focused column, as wide as its current `frameGeometry.width`. A window that asks for the full height, such as one that opens maximized or one already tiled when kolumn starts, so always gets its own column. KWin activates a new window before it emits `windowAdded`, but kolumn only moves focus to windows it tiles, so the focused window is still the one that had focus before. |
 | `windowRemoved`, `minimizedChanged` (to true), `desktopsChanged` | Remove the window from the layout. For `desktopsChanged`, insert it into its new desktop's workspace using the `windowAdded` rule. Unminimizing also uses the `windowAdded` rule. |
 | `windowActivated` | See the Focus section. |
 | `interactiveMoveResizeStarted` | Record the window's start geometry and whether this is a move or a resize. |

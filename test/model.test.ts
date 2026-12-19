@@ -281,3 +281,48 @@ test("a window resized in a shared column keeps the new width when it leaves", (
   m.move(ws, "b", "right");
   assert.deepEqual(widths(ws), [[400, 250]]);
 });
+
+const cells = (ws: m.Workspace<string>) => ws.ribbons[0].columns.map(c => c.cells.map(cell => [cell.win, cell.weight]));
+
+test("a new window joins the focused column when the heights asked for fit its room", () => {
+  const ws = m.workspace<string>();
+  m.add(ws, "a", 800, 400, 1000);
+  m.setFocus(ws, "a");
+  m.add(ws, "b", 800, 200, 1000);
+  // Each share is in proportion to the height asked for.
+  assert.deepEqual(cells(ws), [[["a", 1], ["b", 0.5]]]);
+  // 400 + 200 + 500 is more than the column's 1000.
+  m.add(ws, "c", 800, 500, 1000);
+  assert.deepEqual(shape(ws), [[["a", "b"], ["c"]]]);
+  // It goes right below the focused window and keeps the others' proportions.
+  m.add(ws, "d", 800, 400, 1000);
+  assert.deepEqual(cells(ws), [[["a", 1], ["d", 1], ["b", 0.5]], [["c", 1]]]);
+});
+
+test("a new window wider than the focused column starts its own column", () => {
+  const ws = m.workspace<string>();
+  m.add(ws, "a", 800, 400, 1000);
+  m.add(ws, "b", 801, 200, 1000);
+  assert.deepEqual(shape(ws), [[["a"], ["b"]]]);
+  assert.deepEqual(widths(ws), [[800, 801]]);
+});
+
+test("a window that joined a column on opening leaves it at the width it asked for", () => {
+  const ws = m.workspace<string>();
+  m.add(ws, "a", 800, 400, 1000);
+  m.add(ws, "b", 500, 200, 1000);
+  assert.deepEqual(shape(ws), [[["a", "b"]]]);
+  m.move(ws, "b", "right");
+  assert.deepEqual(widths(ws), [[800, 500]]);
+});
+
+test("swapping two windows swaps the sizes they carry too", () => {
+  const ws = m.workspace<string>();
+  m.add(ws, "a", 800, 400, 1000);
+  m.add(ws, "b", 500, 200, 1000);
+  m.add(ws, "c", 900, 900, 1000);
+  m.drop(ws, "b", "c", "middle");
+  assert.deepEqual(cells(ws), [[["a", 1], ["c", 0.5]], [["b", 1]]]);
+  m.move(ws, "c", "left");
+  assert.deepEqual(widths(ws), [[900, 800, 900]]);
+});

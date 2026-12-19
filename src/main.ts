@@ -45,16 +45,22 @@ const inset = (r: Rect): Rect => ({ x: r.x + GAP / 2, y: r.y + GAP / 2, width: r
 // screenOrder lists monitors by priority, with the primary monitor first.
 const rowsOf = (desktop: Desktop) => rows(workspace.screenOrder.map(o => copy(workspace.clientArea(KWin.MaximizeArea, o, desktop))));
 
+// The pixel height of a column, from the rectangles of its windows.
+const tall = (rects: Map<Win, Rect>, column: model.Column<Win>) => column.cells.reduce((h, c) => h + rects.get(c.win)!.height, 0);
+
 // A window on all desktops has no desktops listed and joins the current one.
-// It opens right of the workspace's focused window. KWin activates a new
-// window before it emits windowAdded, but refresh() only moves focus to
+// height is the height it asked for when it opened, with the gap. It opens
+// below the workspace's focused window when that window's column has room
+// for it, and right of it otherwise, as model.add() says. KWin activates a
+// new window before it emits windowAdded, but refresh() only moves focus to
 // windows kolumn tiles, so that is still the window that had focus before.
-function add(w: Win) {
+function add(w: Win, height: number) {
   if (w.minimized) return;
   const desktop = w.desktops[0] ?? workspace.currentDesktop;
   let s = spaces.get(desktop.id);
   if (!s) spaces.set(desktop.id, (s = { desktop, ws: model.workspace(RIBBONS) }));
-  model.add(s.ws, w, w.frameGeometry.width + GAP);
+  const ribbon = s.ws.ribbons[s.ws.focus], column = ribbon?.columns[ribbon.focus];
+  model.add(s.ws, w, w.frameGeometry.width + GAP, height, column ? tall(layout(s.ws, rowsOf(desktop)), column) : 0);
   home.set(w, s);
 }
 
@@ -116,7 +122,7 @@ function resized(s: Space, w: Win, start: Rect) {
 // pixels at the window's column.
 function vertical(s: Space, p: model.Pos<Win>, cells: boolean): [model.Weighted[], number, number, number] {
   const rs = rowsOf(s.desktop), rects = layout(s.ws, rs);
-  const height = p.column.cells.reduce((h, c) => h + rects.get(c.win)!.height, 0);
+  const height = tall(rects, p.column);
   if (cells) return [p.column.cells, p.k, rects.get(p.column.cells[p.k].win)!.height, height];
   const { group } = place(s.ws, rs, p.r);
   return [group, group.indexOf(p.ribbon), height, (height * model.total(group)) / p.ribbon.weight];
@@ -130,7 +136,9 @@ function vertical(s: Space, p: model.Pos<Win>, cells: boolean): [model.Weighted[
 function track(w: Win) {
   if (!(w.managed && (w.normalWindow || w.dialog) && !w.popupWindow && w.opacity > 0 && w.moveableAcrossScreens)) return;
   let start: Rect, moving: boolean;
-  const rehome = () => { remove(w); add(w); refresh(); };
+  // The window has not been placed yet, so this is the height it asked for.
+  const height = w.frameGeometry.height + GAP;
+  const rehome = () => { remove(w); add(w, height); refresh(); };
   w.minimizedChanged.connect(rehome);
   w.desktopsChanged.connect(rehome);
   // A window's geometry can change without kolumn writing it. The client
@@ -146,7 +154,7 @@ function track(w: Win) {
     if (s) moving ? dropped(s, w) : resized(s, w, start);
     refresh();
   });
-  add(w);
+  add(w, height);
 }
 
 function withActive(f: (s: Space, w: Win) => void) {
