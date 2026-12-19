@@ -95,18 +95,23 @@ export function setWidth<W>(p: Pos<W>, width: number) {
   p.column.width = p.column.cells[p.k].width = width;
 }
 
-// Adds win, which asked for the given width and height. It goes below the
-// focused window when that window's column is at least as wide as win asked
-// for and the column's room pixels of height hold every height its windows
-// and win asked for. Its share of the column is then in proportion to those
-// heights. Otherwise it is a new column right of the focused column. With
-// the default height and room it is always a new column.
-export function add<W>(ws: Workspace<W>, win: W, width: number, height = Infinity, room = 0) {
+// Adds win, which asked for the given width and height. A column of the
+// focused ribbon can take it when the column is at least as wide as win
+// asked for and room(column), the pixels of height it has, holds every
+// height its windows and win asked for. Of those columns the one closest to
+// that width takes it, the nearest one to the focused column on a tie. Win
+// goes below that column's focused window, with a share of the column in
+// proportion to the heights asked for. When no column can take it, it is a
+// new column right of the focused column, which is always so with the
+// default height and room.
+export function add<W>(ws: Workspace<W>, win: W, width: number, height = Infinity, room: (c: Column<W>) => number = () => 0) {
   prune(ws);
-  const ribbon = ws.ribbons[ws.focus], c = ribbon.columns[ribbon.focus], cell = { win, weight: 1, width, height };
-  const asked = c ? c.cells.reduce((s, x) => s + x.height, 0) : 0;
-  if (!c || width > c.width || asked + height > room) return insertRight(ribbon, cell);
-  cell.weight = (total(c.cells) * height) / asked;
+  const ribbon = ws.ribbons[ws.focus], cs = ribbon.columns, cell = { win, weight: 1, width, height };
+  const asked = (c: Column<W>) => c.cells.reduce((s, x) => s + x.height, 0), far = (c: Column<W>) => Math.abs(cs.indexOf(c) - ribbon.focus);
+  const able = cs.filter(c => width <= c.width && asked(c) + height <= room(c));
+  const c = able.reduce((a, b) => (b.width < a.width || (b.width === a.width && far(b) < far(a)) ? b : a), able[0]);
+  if (!c) return insertRight(ribbon, cell);
+  cell.weight = (total(c.cells) * height) / asked(c);
   c.cells.splice(c.focus + 1, 0, cell);
 }
 

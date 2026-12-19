@@ -50,8 +50,8 @@ const tall = (rects: Map<Win, Rect>, column: model.Column<Win>) => column.cells.
 
 // A window on all desktops has no desktops listed and joins the current one.
 // height is the height it asked for when it opened, with the gap. It opens
-// below the workspace's focused window when that window's column has room
-// for it, and right of it otherwise, as model.add() says. KWin activates a
+// in a column of the focused ribbon that is fully on screen and has room for
+// it, or right of the focused window, as model.add() says. KWin activates a
 // new window before it emits windowAdded, but refresh() only moves focus to
 // windows kolumn tiles, so that is still the window that had focus before.
 function add(w: Win, height: number) {
@@ -59,8 +59,11 @@ function add(w: Win, height: number) {
   const desktop = w.desktops[0] ?? workspace.currentDesktop;
   let s = spaces.get(desktop.id);
   if (!s) spaces.set(desktop.id, (s = { desktop, ws: model.workspace(RIBBONS) }));
-  const ribbon = s.ws.ribbons[s.ws.focus], column = ribbon?.columns[ribbon.focus];
-  model.add(s.ws, w, w.frameGeometry.width + GAP, height, column ? tall(layout(s.ws, rowsOf(desktop)), column) : 0);
+  const { ws } = s, rs = rowsOf(desktop), rects = layout(ws, rs);
+  model.add(ws, w, w.frameGeometry.width + GAP, height, column => {
+    const r = rects.get(column.cells[0].win)!, row = rs[place(ws, rs, ws.focus).k];
+    return r.x >= row.left && r.x + r.width <= row.right ? tall(rects, column) : 0;
+  });
   home.set(w, s);
 }
 
