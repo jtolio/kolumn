@@ -404,3 +404,35 @@ test("on a tie in width a window moving to another ribbon joins the column neare
   m.move(ws, "c", "up", c => ({ x: x[c.cells[0].win], room: 1000 }));
   assert.deepEqual(shape(ws), [[["a"], ["b", "c"]]]);
 });
+
+test("a window leaving a shared column sideways enters the next column when that can take it", () => {
+  const ws = m.workspace<string>();
+  const spot = (c: m.Column<string>) => ({ x: 0, room: 1000 });
+  m.add(ws, "a", 700, 300, spot);
+  m.add(ws, "b", 600, 300, spot);
+  for (const [w, width, height] of [["c", 800, 300], ["d", 500, 300], ["e", 900, 900]] as const) {
+    m.add(ws, w, width, height);
+    m.setFocus(ws, w);
+  }
+  assert.deepEqual(shape(ws), [[["a", "b"], ["c"], ["d"], ["e"]]]);
+  // c is wide enough for b and has the height.
+  m.move(ws, "b", "right", spot);
+  assert.deepEqual(shape(ws), [[["a"], ["c", "b"], ["d"], ["e"]]]);
+  assert.deepEqual(weights(ws, 0, 1), [1, 1]);
+  // d is narrower than the 600 b asks for, so b starts a column before it.
+  m.move(ws, "b", "right", spot);
+  assert.deepEqual(shape(ws), [[["a"], ["c"], ["b"], ["d"], ["e"]]]);
+  assert.deepEqual(widths(ws), [[700, 800, 600, 500, 900]]);
+  // A lone b joins d as before. e has no height left for b, so b starts a column before it.
+  m.move(ws, "b", "right", spot);
+  m.move(ws, "b", "right", spot);
+  assert.deepEqual(shape(ws), [[["a"], ["c"], ["d"], ["b"], ["e"]]]);
+  // Going left works the same way.
+  m.drop(ws, "b", "e", "down");
+  m.move(ws, "b", "left", spot);
+  assert.deepEqual(shape(ws), [[["a"], ["c"], ["d"], ["b"], ["e"]]]);
+  m.drop(ws, "b", "d", "down");
+  m.drop(ws, "d", "e", "up");
+  m.move(ws, "d", "left", spot);
+  assert.deepEqual(shape(ws), [[["a"], ["c"], ["b", "d"], ["e"]]]);
+});

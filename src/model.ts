@@ -100,20 +100,30 @@ export function setWidth<W>(p: Pos<W>, width: number) {
 export type Spot<W> = (c: Column<W>) => { x: number; room: number };
 const nowhere = () => ({ x: 0, room: 0 });
 
-// Puts cell into ribbon. A column there can take it when the column is at
-// least as wide as the cell's window and its room holds every height its
-// windows and that window asked for. Of those columns the one closest to
-// that width takes it, and on a tie the one whose x is nearest near. The
-// cell goes below that column's focused window, with a share of the column
-// in proportion to the heights asked for. When no column can take it, it
-// is a new column right of the ribbon's focused column.
-function settle<W>(ribbon: Ribbon<W>, cell: Cell<W>, spot: Spot<W>, near: number) {
-  const asked = (c: Column<W>) => c.cells.reduce((s, x) => s + x.height, 0), far = (c: Column<W>) => Math.abs(spot(c).x - near);
-  const able = ribbon.columns.filter(c => cell.width <= c.width && asked(c) + cell.height <= spot(c).room);
-  const c = able.reduce((a, b) => (b.width < a.width || (b.width === a.width && far(b) < far(a)) ? b : a), able[0]);
-  if (!c) return insertRight(ribbon, cell);
+// The heights a column's windows ask for, added up.
+const asked = <W>(c: Column<W>) => c.cells.reduce((s, x) => s + x.height, 0);
+
+// Whether column c can take cell: it is at least as wide as the cell's
+// window and its room holds every height its windows and that window ask
+// for.
+const able = <W>(c: Column<W>, cell: Cell<W>, spot: Spot<W>) => cell.width <= c.width && asked(c) + cell.height <= spot(c).room;
+
+// Puts cell below column c's focused window, with a share of the column in
+// proportion to the heights asked for.
+function take<W>(c: Column<W>, cell: Cell<W>) {
   cell.weight = (total(c.cells) * cell.height) / asked(c);
   c.cells.splice(c.focus + 1, 0, cell);
+}
+
+// Puts cell into ribbon. Of the columns there that can take it, the one
+// closest to its width does, and on a tie the one whose x is nearest near.
+// When no column can take it, it is a new column right of the ribbon's
+// focused column.
+function settle<W>(ribbon: Ribbon<W>, cell: Cell<W>, spot: Spot<W>, near: number) {
+  const far = (c: Column<W>) => Math.abs(spot(c).x - near), cs = ribbon.columns.filter(c => able(c, cell, spot));
+  const c = cs.reduce((a, b) => (b.width < a.width || (b.width === a.width && far(b) < far(a)) ? b : a), cs[0]);
+  if (c) take(c, cell);
+  else insertRight(ribbon, cell);
 }
 
 // Adds win, which asked for the given width and height, to the focused
@@ -161,16 +171,20 @@ export function neighbor<W>(ws: Workspace<W>, win: W, dir: Dir, pick: (r: number
   return column.cells[dy > 0 ? 0 : column.cells.length - 1].win;
 }
 
-// Up and down from a column's end cell move win to the next ribbon as
-// settle() says, nearest the column it leaves on a tie.
+// Left and right take win out of a column it shares, into the neighbor
+// column on that side when that column can take it, and otherwise into a
+// new column between the two. Up and down from a column's end cell move win
+// to the next ribbon as settle() says, nearest the column it leaves on a
+// tie.
 export function move<W>(ws: Workspace<W>, win: W, dir: Dir, spot: Spot<W> = nowhere) {
   const p = find(ws, win);
   if (!p) return;
   const [dx, dy] = delta[dir];
   const cells = p.column.cells, leave = () => detach(ws, win)!.cell;
   if (dx && cells.length > 1) {
-    // Leave the column for a new one on that side.
-    p.ribbon.columns.splice(p.c + (dx > 0 ? 1 : 0), 0, column(leave()));
+    const next = p.ribbon.columns[p.c + dx], cell = leave();
+    if (next && able(next, cell, spot)) take(next, cell);
+    else p.ribbon.columns.splice(p.c + (dx > 0 ? 1 : 0), 0, column(cell));
   } else if (dx) {
     // A lone window joins the neighbor column at the gap between cells
     // nearest its own center, which is the middle of the column. Ties go
