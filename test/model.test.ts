@@ -365,3 +365,42 @@ test("on a tie in width a new window joins the column whose x is nearest the foc
   m.add(ws, "y", 600, 300, spot);
   assert.deepEqual(shape(ws), [[["a"], ["b", "y"], ["c"], ["d", "x"]]]);
 });
+
+test("a window moving to another ribbon joins a column there by the same rule as a new one", () => {
+  const ws = m.workspace<string>();
+  for (const [w, width] of [["a", 700], ["b", 900], ["c", 700]] as const) {
+    m.add(ws, w, width, 300);
+    m.setFocus(ws, w);
+  }
+  const x: Record<string, number> = { a: 0, b: 700, c: 1600, x: 1500, y: 100, z: 0 };
+  const spot = (c: m.Column<string>) => ({ x: x[c.cells[0].win], room: 1000 });
+  m.move(ws, "c", "down");
+  m.setFocus(ws, "c");
+  for (const [w, width, height] of [["x", 600, 300], ["y", 600, 300], ["z", 600, 800]] as const) {
+    m.add(ws, w, width, height);
+    m.setFocus(ws, w);
+  }
+  assert.deepEqual(shape(ws), [[["a"], ["b"]], [["c"], ["x"], ["y"], ["z"]]]);
+  // a is closer to 600 wide than b.
+  m.move(ws, "x", "up", spot);
+  assert.deepEqual(shape(ws), [[["a", "x"], ["b"]], [["c"], ["y"], ["z"]]]);
+  assert.deepEqual(weights(ws, 0, 0), [1, 1]);
+  m.move(ws, "y", "up", spot);
+  assert.deepEqual(shape(ws), [[["a", "y", "x"], ["b"]], [["c"], ["z"]]]);
+  // z asks for more height than any column has left, so it starts a column.
+  m.move(ws, "z", "up", spot);
+  assert.deepEqual(shape(ws), [[["a", "y", "x"], ["b"], ["z"]], [["c"]]]);
+  assert.deepEqual(widths(ws), [[700, 900, 600], [700]]);
+});
+
+test("on a tie in width a window moving to another ribbon joins the column nearest the one it leaves", () => {
+  const ws = m.workspace<string>();
+  for (const w of ["a", "b", "c"]) {
+    m.add(ws, w, 700, 300);
+    m.setFocus(ws, w);
+  }
+  m.move(ws, "c", "down");
+  const x: Record<string, number> = { a: 0, b: 700, c: 900 };
+  m.move(ws, "c", "up", c => ({ x: x[c.cells[0].win], room: 1000 }));
+  assert.deepEqual(shape(ws), [[["a"], ["b", "c"]]]);
+});

@@ -48,22 +48,28 @@ const rowsOf = (desktop: Desktop) => rows(workspace.screenOrder.map(o => copy(wo
 // The pixel height of a column, from the rectangles of its windows.
 const tall = (rects: Map<Win, Rect>, column: model.Column<Win>) => column.cells.reduce((h, c) => h + rects.get(c.win)!.height, 0);
 
+// Each column's x and, when it is fully inside its row, its pixel height,
+// for model.add() and model.move() to pick a column with.
+function spots({ desktop, ws }: Space): model.Spot<Win> {
+  const rs = rowsOf(desktop), rects = layout(ws, rs);
+  return column => {
+    const r = rects.get(column.cells[0].win)!, row = rs[place(ws, rs, ws.ribbons.findIndex(q => q.columns.includes(column))).k];
+    return { x: r.x, room: r.x >= row.left && r.x + r.width <= row.right ? tall(rects, column) : 0 };
+  };
+}
+
 // A window on all desktops has no desktops listed and joins the current one.
 // height is the height it asked for when it opened, with the gap. It opens
-// in a column of the focused ribbon that is fully on screen and has room for
-// it, or right of the focused window, as model.add() says. KWin activates a
-// new window before it emits windowAdded, but refresh() only moves focus to
-// windows kolumn tiles, so that is still the window that had focus before.
+// in a column of the focused ribbon that has room for it, or right of the
+// focused window, as model.add() says. KWin activates a new window before
+// it emits windowAdded, but refresh() only moves focus to windows kolumn
+// tiles, so that is still the window that had focus before.
 function add(w: Win, height: number) {
   if (w.minimized) return;
   const desktop = w.desktops[0] ?? workspace.currentDesktop;
   let s = spaces.get(desktop.id);
   if (!s) spaces.set(desktop.id, (s = { desktop, ws: model.workspace(RIBBONS) }));
-  const { ws } = s, rs = rowsOf(desktop), rects = layout(ws, rs);
-  model.add(ws, w, w.frameGeometry.width + GAP, height, column => {
-    const r = rects.get(column.cells[0].win)!, row = rs[place(ws, rs, ws.focus).k];
-    return { x: r.x, room: r.x >= row.left && r.x + r.width <= row.right ? tall(rects, column) : 0 };
-  });
+  model.add(s.ws, w, w.frameGeometry.width + GAP, height, spots(s));
   home.set(w, s);
 }
 
@@ -177,7 +183,7 @@ for (const dir of Object.keys(keys) as model.Dir[]) {
   registerShortcut(`kolumn focus ${dir}`, `kolumn: Focus ${keys[dir]}`, `Meta+${keys[dir]}`, focus);
   registerScreenEdge(edges[dir], focus);
   registerShortcut(`kolumn move ${dir}`, `kolumn: Move ${keys[dir]}`, `Meta+Shift+${keys[dir]}`, () =>
-    withActive((s, w) => { model.move(s.ws, w, dir); refresh(); }));
+    withActive((s, w) => { model.move(s.ws, w, dir, spots(s)); refresh(); }));
 }
 
 // Resizing steps by STEP pixels. Height resizes the window's cell, or its

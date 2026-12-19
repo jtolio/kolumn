@@ -95,25 +95,34 @@ export function setWidth<W>(p: Pos<W>, width: number) {
   p.column.width = p.column.cells[p.k].width = width;
 }
 
-// Adds win, which asked for the given width and height. spot(column) gives
-// a column's x and room, the pixels of height it has. A column of the
-// focused ribbon can take win when the column is at least as wide as win
-// asked for and its room holds every height its windows and win asked for.
-// Of those columns the one closest to that width takes it. On a tie it is
-// the one whose x is nearest the focused column's, so the focused column
-// itself when it is among them. Win goes below that column's focused
-// window, with a share of the column in proportion to the heights asked
-// for. When no column can take it, it is a new column right of the focused
-// column, which is always so with the default height and spot.
-export function add<W>(ws: Workspace<W>, win: W, width: number, height = Infinity, spot: (c: Column<W>) => { x: number; room: number } = () => ({ x: 0, room: 0 })) {
-  prune(ws);
-  const ribbon = ws.ribbons[ws.focus], cs = ribbon.columns, cell = { win, weight: 1, width, height };
-  const asked = (c: Column<W>) => c.cells.reduce((s, x) => s + x.height, 0), far = (c: Column<W>) => Math.abs(spot(c).x - spot(cs[ribbon.focus]).x);
-  const able = cs.filter(c => width <= c.width && asked(c) + height <= spot(c).room);
+// A column's x and its room, the pixels of height it has. A column with no
+// room takes no more windows.
+export type Spot<W> = (c: Column<W>) => { x: number; room: number };
+const nowhere = () => ({ x: 0, room: 0 });
+
+// Puts cell into ribbon. A column there can take it when the column is at
+// least as wide as the cell's window and its room holds every height its
+// windows and that window asked for. Of those columns the one closest to
+// that width takes it, and on a tie the one whose x is nearest near. The
+// cell goes below that column's focused window, with a share of the column
+// in proportion to the heights asked for. When no column can take it, it
+// is a new column right of the ribbon's focused column.
+function settle<W>(ribbon: Ribbon<W>, cell: Cell<W>, spot: Spot<W>, near: number) {
+  const asked = (c: Column<W>) => c.cells.reduce((s, x) => s + x.height, 0), far = (c: Column<W>) => Math.abs(spot(c).x - near);
+  const able = ribbon.columns.filter(c => cell.width <= c.width && asked(c) + cell.height <= spot(c).room);
   const c = able.reduce((a, b) => (b.width < a.width || (b.width === a.width && far(b) < far(a)) ? b : a), able[0]);
   if (!c) return insertRight(ribbon, cell);
-  cell.weight = (total(c.cells) * height) / asked(c);
+  cell.weight = (total(c.cells) * cell.height) / asked(c);
   c.cells.splice(c.focus + 1, 0, cell);
+}
+
+// Adds win, which asked for the given width and height, to the focused
+// ribbon as settle() says, nearest the focused column on a tie. With the
+// default height and spot it is always a new column.
+export function add<W>(ws: Workspace<W>, win: W, width: number, height = Infinity, spot: Spot<W> = nowhere) {
+  prune(ws);
+  const ribbon = ws.ribbons[ws.focus], c = ribbon.columns[ribbon.focus];
+  settle(ribbon, { win, weight: 1, width, height }, spot, c ? spot(c).x : 0);
 }
 
 // Moves win into ribbon r as a new column right of that ribbon's focused
@@ -152,7 +161,9 @@ export function neighbor<W>(ws: Workspace<W>, win: W, dir: Dir, pick: (r: number
   return column.cells[dy > 0 ? 0 : column.cells.length - 1].win;
 }
 
-export function move<W>(ws: Workspace<W>, win: W, dir: Dir) {
+// Up and down from a column's end cell move win to the next ribbon as
+// settle() says, nearest the column it leaves on a tie.
+export function move<W>(ws: Workspace<W>, win: W, dir: Dir, spot: Spot<W> = nowhere) {
   const p = find(ws, win);
   if (!p) return;
   const [dx, dy] = delta[dir];
@@ -173,10 +184,10 @@ export function move<W>(ws: Workspace<W>, win: W, dir: Dir) {
   } else if (cells[p.k + dy]) {
     [cells[p.k], cells[p.k + dy]] = [cells[p.k + dy], cells[p.k]];
   } else {
-    const cell = leave();
+    const near = spot(p.column).x, cell = leave();
     let target = ws.ribbons[p.r + dy];
     if (!target) ws.ribbons.splice(dy > 0 ? ws.ribbons.length : 0, 0, target = ribbon(ws));
-    insertRight(target, cell);
+    settle(target, cell, spot, near);
   }
   prune(ws);
 }
