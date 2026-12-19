@@ -83,7 +83,7 @@ function detach<W>(ws: Workspace<W>, win: W) {
   const p = find(ws, win);
   if (!p) return;
   const [cell] = p.column.cells.splice(p.k, 1);
-  return { ...p, width: p.column.cells.length ? cell.width : p.column.width };
+  return Object.assign(p, { width: p.column.cells.length ? cell.width : p.column.width });
 }
 
 // Sets the width of p's column. The window resized keeps that width when it
