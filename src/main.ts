@@ -62,7 +62,7 @@ function add(w: Win, height: number) {
   const { ws } = s, rs = rowsOf(desktop), rects = layout(ws, rs);
   model.add(ws, w, w.frameGeometry.width + GAP, height, column => {
     const r = rects.get(column.cells[0].win)!, row = rs[place(ws, rs, ws.focus).k];
-    return r.x >= row.left && r.x + r.width <= row.right ? tall(rects, column) : 0;
+    return { x: r.x, room: r.x >= row.left && r.x + r.width <= row.right ? tall(rects, column) : 0 };
   });
   home.set(w, s);
 }
