@@ -11,7 +11,7 @@ kolumn is a KWin script for Plasma 6.6, the version Kubuntu 26.04 ships. It arra
 ## Nouns
 
 - A window is a KWin window.
-- A cell holds one window and has a weight. It also remembers the height the window asked for when it opened, which is its `frameGeometry.height` before kolumn first places it. A cell's share of the column height is its weight divided by the sum of the weights in the column.
+- A cell holds one window and has a weight. It also remembers the height the window asks for. That starts as the height it opened with, its `frameGeometry.height` before kolumn first places it, and becomes the height you last resized it to. A cell's share of the column height is its weight divided by the sum of the weights in the column.
 - A column is a vertical stack of one or more cells. It has a width in pixels. A window that joins another column takes that column's width, and its cell remembers the width its own column had. When the window later starts a new column, by Meta+Shift+arrow or by a drop, the new column gets the remembered width. Resizing a window's width sets the width it remembers too.
 - A ribbon is a horizontal row of zero or more columns. One monitor of its row holds a run of its columns, which is the row's main monitor until scrolling picks another. The ribbon has an anchor, which is the index of the run's first column, or of its last column when the ribbon is flush right, and a weight. A new ribbon gets the mean weight of the existing ribbons.
 - A workspace is a vertical stack of ribbons. It also stores the index of the top visible ribbon and how many ribbons each monitor row shows at once, which is at least 1 and starts at the Ribbons setting, 1 by default. There is one workspace per KDE virtual desktop.
@@ -98,6 +98,8 @@ The resize rule runs when a resize finishes. KWin chooses which edge to drag fro
 - If the top or bottom edge moved and there is a neighbor cell on that side, kolumn moves weight between the two cells so the shared edge ends up where you released it.
 - If the top or bottom edge moved and there is no neighbor cell on that side, which is always true for a one-cell column, kolumn moves weight the same way between the window's ribbon and the neighbor ribbon shown in the same row. With no ribbon shown on that side, nothing changes.
 - Anything else is discarded by `relayout()`.
+
+When a resize changes the window's height, by the mouse or by the height shortcuts, that height replaces the one the window asks for, which decides whether later windows can join its column. Only the resized window's is replaced. The other windows in its column keep theirs, even though the resize changed their heights too.
 
 ### Zoom out
 

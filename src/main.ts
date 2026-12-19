@@ -122,7 +122,17 @@ function resized(s: Space, w: Win, start: Rect) {
   const dy = g.y !== start.y ? -1 : g.y + g.height !== start.y + start.height ? 1 : 0;
   if (!dy) return;
   const [items, k, size, height] = vertical(s, p, !!p.column.cells[p.k + dy]);
-  model.resizePair(items, k, dy, (size + g.height - start.height) / height);
+  chosen(s, p, () => model.resizePair(items, k, dy, (size + g.height - start.height) / height));
+}
+
+// Runs a change the user made to the height of p's window. If the window's
+// height changed, that is the height it asks for from now on, in place of
+// the one it opened with. The other windows keep theirs, whatever height
+// the change left them.
+function chosen(s: Space, p: model.Pos<Win>, change: () => void) {
+  const cell = p.column.cells[p.k], height = () => layout(s.ws, rowsOf(s.desktop)).get(cell.win)!.height, was = height();
+  change();
+  if (height() !== was) cell.height = height();
 }
 
 // What a vertical resize of p's window changes: the cells of its column,
@@ -199,7 +209,7 @@ for (const axis of ["width", "height"] as const) {
         if (axis === "width") model.setWidth(p, Math.max(p.column.width + delta, w.minSize.width + GAP));
         else {
           const [items, k, , height] = vertical(s, p, p.column.cells.length > 1);
-          model.growShare(items, k, delta, w.minSize.height + GAP, height);
+          chosen(s, p, () => model.growShare(items, k, delta, w.minSize.height + GAP, height));
         }
         refresh();
       }));
