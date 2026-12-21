@@ -11,6 +11,7 @@ interface Signal<A extends unknown[] = []> { connect(f: (...args: A) => void): v
 interface Desktop { id: string }
 interface Win {
   managed: boolean; normalWindow: boolean; dialog: boolean; popupWindow: boolean; opacity: number; moveableAcrossScreens: boolean;
+  captionNormal: string;
   minimized: boolean; fullScreen: boolean; maximizeMode: number; move: boolean; resize: boolean;
   frameGeometry: Rect; minSize: { width: number; height: number }; desktops: Desktop[];
   minimizedChanged: Signal; desktopsChanged: Signal; frameGeometryChanged: Signal;
@@ -151,9 +152,12 @@ function vertical(s: Space, p: model.Pos<Win>, cells: boolean): [model.Weighted[
 // Normal, but their Qt popup flag marks them as popups. Fully transparent
 // windows, such as the Xwayland Video Bridge's, are never seen. Layer-shell
 // windows, such as the lock and logout screens, can report type Normal
-// too, but KWin never moves them.
+// too, but KWin never moves them. wl-copy and wl-paste older than 2.3.0
+// cannot reach the clipboard unless they hold keyboard focus, so they open
+// a transparent 1x1 window titled "wl-clipboard" and close it once focused.
 function track(w: Win) {
   if (!(w.managed && (w.normalWindow || w.dialog) && !w.popupWindow && w.opacity > 0 && w.moveableAcrossScreens)) return;
+  if (w.captionNormal === "wl-clipboard") return;
   let start: Rect, moving: boolean;
   // The window has not been placed yet, so this is the height it asked for.
   const height = w.frameGeometry.height + GAP;
